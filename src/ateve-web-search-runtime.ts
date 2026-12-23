@@ -104,7 +104,7 @@ export async function executeAteveWebSearchProviderTool(
   const headers = {
     Accept: "application/json",
     "Content-Type": "application/json",
-    "User-Agent": "ateve-openclaw/0.1.1",
+    "User-Agent": "ateve-openclaw/0.1.2",
     Authorization: `Bearer ${apiKey}`,
   };
   const results = await withTrustedWebSearchEndpoint(

@@ -88,7 +88,7 @@ openclaw plugins inspect ateve --runtime --json
 ## Privacy & Security
 
 - Each search sends only the query, optional filters, and your `ATEVE_API_KEY` to `https://api.ateve.ai/v1/search` via OpenClaw's guarded web-search fetch.
-- Requests send `User-Agent: ateve-openclaw/0.1.1` for integration attribution. No user/device identifiers, telemetry calls, shell commands, or local file reads.
+- Requests send `User-Agent: ateve-openclaw/0.1.2` for integration attribution. No user/device identifiers, telemetry calls, shell commands, or local file reads.
 - Returned titles and snippets are wrapped with OpenClaw's untrusted external content boundary.
 
 ## Development
@@ -104,7 +104,7 @@ To test a local tarball before publishing:
 
 ```bash
 npm pack
-openclaw plugins install npm-pack:./zoe-ateve-openclaw-ateve-search-0.1.1.tgz --force --accept-capabilities
+openclaw plugins install npm-pack:./zoe-ateve-openclaw-ateve-search-0.1.2.tgz --force --accept-capabilities
 ```
 
 MIT licensed.
