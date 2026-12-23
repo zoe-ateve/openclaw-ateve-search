@@ -1,6 +1,5 @@
 import {
   ProviderHttpError,
-  readProviderResponseErrorText,
 } from "openclaw/plugin-sdk/provider-http";
 import {
   buildSearchCacheKey,
@@ -27,7 +26,6 @@ export const ATEVE_SEARCH_ENDPOINT = "https://api.ateve.ai/v1/search";
 const ATEVE_MAX_QUERY_LENGTH = 2000;
 const ATEVE_MAX_DOMAINS = 300;
 const DOCS = "https://docs.ateve.ai/search/search-api-guide";
-const ERROR_BODY_LIMIT_BYTES = 8 * 1024;
 const JSON_MAX_BYTES = 16 * 1024 * 1024;
 
 type Ctx = { config?: Record<string, unknown>; searchConfig?: SearchConfigRecord };
@@ -38,7 +36,10 @@ function readDomainList(args: Record<string, unknown>, key: string): string[] | 
   if (!Array.isArray(value) || value.some((v) => typeof v !== "string" || !v.trim())) {
     return { error: `${key} must be an array of host names.` };
   }
-  return value.map((v: string) => v.trim()).slice(0, ATEVE_MAX_DOMAINS);
+  if (value.length > ATEVE_MAX_DOMAINS) {
+    return { error: `${key} accepts at most ${ATEVE_MAX_DOMAINS} hosts.` };
+  }
+  return value.map((v: string) => v.trim());
 }
 
 export async function executeAteveWebSearchProviderTool(
@@ -107,6 +108,7 @@ export async function executeAteveWebSearchProviderTool(
     "User-Agent": "ateve-openclaw/0.1.2",
     Authorization: `Bearer ${apiKey}`,
   };
+  let safeError: Error | undefined;
   const results = await withTrustedWebSearchEndpoint(
     {
       url: ATEVE_SEARCH_ENDPOINT,
@@ -116,10 +118,8 @@ export async function executeAteveWebSearchProviderTool(
     },
     async (res: Response) => {
       if (!res.ok) {
-        const detail = await readProviderResponseErrorText(res, ERROR_BODY_LIMIT_BYTES, headers, signal);
-        throw new ProviderHttpError(`Ateve API error (${res.status}): ${detail || res.statusText}`, {
-          status: res.status,
-        });
+        safeError = new ProviderHttpError(`Ateve API error (${res.status})`, { status: res.status });
+        throw safeError;
       }
       const bytes = await readResponseWithLimit(res, JSON_MAX_BYTES, {
         onOverflow: ({ maxBytes }: { maxBytes: number }) => new Error(`Ateve API response exceeds ${maxBytes} bytes`),
@@ -127,12 +127,21 @@ export async function executeAteveWebSearchProviderTool(
       let payload: unknown;
       try {
         payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-      } catch (cause) {
-        throw new Error("Ateve API returned malformed JSON", { cause });
+      } catch {
+        safeError = new Error("Ateve API returned malformed JSON");
+        throw safeError;
       }
-      return mapResults(payload, resolvedCount);
+      if (!isSearchResponse(payload)) {
+        safeError = new Error("Invalid Ateve search response");
+        throw safeError;
+      }
+      return mapResults(payload, resolvedCount, apiKey);
     },
-  );
+  ).catch(() => {
+    signal?.throwIfAborted();
+    // Network errors and response bodies can contain Authorization headers.
+    throw safeError ?? new Error("Ateve search request failed");
+  });
 
   signal?.throwIfAborted();
   const payload = {
@@ -147,20 +156,32 @@ export async function executeAteveWebSearchProviderTool(
   return payload;
 }
 
-export function mapResults(payload: unknown, limit: number): Array<Record<string, unknown>> {
-  const raw = (payload as { results?: unknown } | null)?.results;
-  if (!Array.isArray(raw)) return [];
+function isSearchResponse(value: unknown): value is { results: unknown[] } {
+  const obj = asOptionalRecord(value);
+  return Array.isArray(obj?.results) && !obj?.error;
+}
+
+export function mapResults(payload: unknown, limit: number, key?: string): Array<Record<string, unknown>> {
+  if (!isSearchResponse(payload)) throw new Error("Invalid Ateve search response");
   const out: Array<Record<string, unknown>> = [];
-  for (const item of raw) {
+  const content = (value: unknown) => typeof value === "string"
+    ? wrapWebContent(key ? value.replaceAll(key, "[redacted]") : value, "web_search")
+    : "";
+  for (const item of payload.results) {
     if (out.length >= limit) break;
-    const r = item as Record<string, unknown> | null;
-    if (!r || typeof r.url !== "string" || !r.url) continue;
+    const r = asOptionalRecord(item);
+    if (!r || typeof r.url !== "string" || !/^https?:\/\/[^/\s]/i.test(r.url) ||
+        /[\s\\]/.test(r.url) || (key && r.url.includes(key)) || !URL.canParse(r.url)) continue;
+    const url = new URL(r.url);
+    if (url.username || url.password) continue;
+    const published = typeof r.published_at === "string" && /^\d{4}-\d{2}-\d{2}(?:T[0-9:.+Z-]+)?$/.test(r.published_at)
+      ? r.published_at : undefined;
     out.push({
-      title: typeof r.title === "string" ? wrapWebContent(r.title, "web_search") : "",
+      title: content(r.title),
       url: r.url,
-      description: typeof r.snippet === "string" ? wrapWebContent(r.snippet, "web_search") : "",
-      published: typeof r.published_at === "string" ? r.published_at : undefined,
-      siteName: typeof r.display_url === "string" ? r.display_url : undefined,
+      description: content(r.snippet),
+      published,
+      siteName: url.hostname,
     });
   }
   return out;

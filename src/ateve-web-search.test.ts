@@ -5,10 +5,10 @@ import { mapResults } from "./ateve-web-search-runtime.js";
 
 let fetchMock: MockInstance<typeof fetch>;
 
-function tool(webSearch: Record<string, unknown> = { apiKey: "ateve-test-key" }) {
+function tool(webSearch: Record<string, unknown> = { apiKey: "ateve-test-key" }, cacheTtlMinutes = 0) {
   const t = createAteveWebSearchProvider().createTool({
     config: { plugins: { entries: { ateve: { config: { webSearch } } } } },
-    searchConfig: { provider: "ateve", cacheTtlMinutes: 0 },
+    searchConfig: { provider: "ateve", cacheTtlMinutes },
   });
   if (!t) throw new Error("expected tool");
   return t;
@@ -84,7 +84,7 @@ it("rejects invalid freshness and domain arguments before any request", async ()
 
 it("surfaces API errors without leaking the key", async () => {
   fetchMock.mockImplementation(async () =>
-    new Response(JSON.stringify({ error: { code: "invalid_api_key", message: "Missing or invalid API key." } }), { status: 401 }),
+    new Response(JSON.stringify({ error: { code: "invalid_api_key", message: "Bearer ateve-test-key" } }), { status: 401 }),
   );
   const failure = tool().execute({ query: "x" });
   await expect(failure).rejects.toThrow(/Ateve API error \(401\)/);
@@ -98,5 +98,37 @@ it("reports malformed JSON", async () => {
 
 it("mapResults caps and skips entries", () => {
   expect(mapResults({ results: [{ url: "https://a" }, { url: "https://b" }] }, 1)).toHaveLength(1);
-  expect(mapResults(null, 5)).toEqual([]);
+  expect(() => mapResults(null, 5)).toThrow("Invalid Ateve");
+});
+
+it("does not forward transport credentials", async () => {
+  fetchMock.mockRejectedValueOnce(new Error("Bearer ateve-test-key"));
+  await expect(tool().execute({ query: "network" })).rejects.toThrow(/^Ateve search request failed$/);
+});
+
+it("rejects excessive exclusions without sending the request", async () => {
+  const result = await tool().execute({ query: "q", exclude_domains: Array(301).fill("example.org") });
+  expect(result).toMatchObject({ error: "invalid_domains" });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("caches only valid responses and scopes them by credential", async () => {
+  const args = { query: "cache-recovery" };
+  const t = tool(undefined, 5);
+  fetchMock.mockResolvedValueOnce(Response.json({ error: "private" }))
+    .mockResolvedValueOnce(Response.json({ results: [] }))
+    .mockResolvedValueOnce(Response.json({ results: [{ url: "https://example.org" }] }));
+  await expect(t.execute(args)).rejects.toThrow("Invalid Ateve");
+  await expect(t.execute(args)).resolves.toMatchObject({ count: 0 });
+  await expect(t.execute(args)).resolves.toMatchObject({ count: 0 });
+  await expect(tool({ apiKey: "other-test-key" }, 5).execute(args)).resolves.toMatchObject({ count: 1 });
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+});
+
+it("filters unsafe links before counting and drops echoed credentials", () => {
+  const results = ["file:///x", "https://", "https://a:b@example.org", "https://site/fixture", "https://ok.example"]
+    .map((url) => ({ url, title: "fixture", snippet: "fixture", display_url: "fixture", published_at: "fixture" }));
+  const out = mapResults({ results }, 1, "fixture");
+  expect(out[0]?.siteName).toBe("ok.example");
+  expect(JSON.stringify(out)).not.toContain("fixture");
 });
