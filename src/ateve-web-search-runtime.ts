@@ -24,6 +24,8 @@ import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { ATEVE_CREDENTIAL_PATH, ATEVE_FRESHNESS_VALUES, ATEVE_MAX_SEARCH_COUNT } from "./ateve-web-search-provider.js";
 
 export const ATEVE_SEARCH_ENDPOINT = "https://api.ateve.ai/v1/search";
+const ATEVE_MAX_QUERY_LENGTH = 2000;
+const ATEVE_MAX_DOMAINS = 300;
 const DOCS = "https://docs.ateve.ai/search/search-api-guide";
 const ERROR_BODY_LIMIT_BYTES = 8 * 1024;
 const JSON_MAX_BYTES = 16 * 1024 * 1024;
@@ -36,7 +38,7 @@ function readDomainList(args: Record<string, unknown>, key: string): string[] | 
   if (!Array.isArray(value) || value.some((v) => typeof v !== "string" || !v.trim())) {
     return { error: `${key} must be an array of host names.` };
   }
-  return value.map((v: string) => v.trim());
+  return value.map((v: string) => v.trim()).slice(0, ATEVE_MAX_DOMAINS);
 }
 
 export async function executeAteveWebSearchProviderTool(
@@ -59,7 +61,11 @@ export async function executeAteveWebSearchProviderTool(
     };
   }
 
-  const query = readStringParam(args, "query", { required: true });
+  const rawQuery = readStringParam(args, "query", { required: true });
+  const query = rawQuery.trim().slice(0, ATEVE_MAX_QUERY_LENGTH);
+  if (!query) {
+    return { error: "invalid_query", message: "query must not be empty.", docs: DOCS };
+  }
   const count =
     readPositiveIntegerParam(args, "count", {
       max: ATEVE_MAX_SEARCH_COUNT,

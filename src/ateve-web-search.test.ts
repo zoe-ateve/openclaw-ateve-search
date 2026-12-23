@@ -22,11 +22,21 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it.each([undefined, "brave"])("declines selection %s even with a key", (provider) => {
-  expect(createAteveWebSearchProvider().createTool({
-    config: { plugins: { entries: { ateve: { config: { webSearch: { apiKey: "test" } } } } } },
-    searchConfig: { provider },
-  })).toBeNull();
+it("exposes the web_search tool for both auto-detect and explicit selection", () => {
+  const provider = createAteveWebSearchProvider();
+  expect(provider.autoDetectOrder).toBe(900);
+  expect(
+    provider.createTool({
+      config: { plugins: { entries: { ateve: { config: { webSearch: { apiKey: "test" } } } } } },
+      searchConfig: { provider: undefined },
+    }),
+  ).not.toBeNull();
+  expect(
+    provider.createTool({
+      config: { plugins: { entries: { ateve: { config: { webSearch: { apiKey: "test" } } } } } },
+      searchConfig: { provider: "ateve" },
+    }),
+  ).not.toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 

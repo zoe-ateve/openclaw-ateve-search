@@ -1,46 +1,110 @@
 # Ateve Search for OpenClaw
 
-Web search provider plugin for [OpenClaw](https://github.com/openclaw/openclaw), backed by the
-[Ateve Search API](https://docs.ateve.ai/search/search-api-guide) (ranked results with titles, URLs and snippets).
-Maintained by the Ateve team. Ateve's free tier includes 1,000 Search API requests per day ([pricing](https://ateve.ai/pricing)).
+Real-time web search provider plugin for [OpenClaw](https://github.com/openclaw/openclaw), powered by the [Ateve Search API](https://docs.ateve.ai/search/search-api-guide).
 
-## Install
+- **1,000 free Search API requests/day** — get an API key at [ateve.ai/keys](https://ateve.ai/keys) ([pricing](https://ateve.ai/pricing))
+- **Built for AI agents** — ranked web results with titles, URLs, clean snippets, and publication timestamps
+- **Native filtering** — supports time freshness (`day`, `week`, `month`, `year`) and domain allow/block lists (`include_domains`, `exclude_domains`)
 
-Use Node 24.16+ (24.x) or Node 26.1+. Review the local package and its web search capability before granting consent.
+## Example Search Result
+
+When your OpenClaw agent runs `web_search` with Ateve:
+
+```json
+{
+  "query": "OpenClaw plugin SDK web search provider",
+  "provider": "ateve",
+  "count": 3,
+  "tookMs": 284,
+  "results": [
+    {
+      "title": "Web Search Tools — OpenClaw Docs",
+      "url": "https://docs.openclaw.ai/tools/web",
+      "description": "Configure web_search providers, API keys, freshness filters, and plugin extensions in OpenClaw.",
+      "published": "2026-12-10T00:00:00Z",
+      "siteName": "docs.openclaw.ai"
+    }
+  ]
+}
+```
+
+## Quick Start
+
+### 1. Install from ClawHub
 
 ```bash
-npm ci && npm run build && npm pack
-openclaw plugins install npm-pack:./zoe-ateve-openclaw-ateve-search-0.1.1.tgz --force --accept-capabilities
+openclaw plugins install clawhub:@zoe-ateve/openclaw-ateve-search
+openclaw gateway restart
+```
+
+> Also available on ClawHub at [clawhub.ai/zoe-ateve/plugins/ateve](https://clawhub.ai/zoe-ateve/plugins/ateve).
+
+### 2. Add your Ateve API key
+
+Create a free key (1,000 requests/day) at **[ateve.ai/keys](https://ateve.ai/keys)** and add it to `~/.openclaw/.env`:
+
+```env
+ATEVE_API_KEY=your-ateve-api-key
+```
+
+Or configure it interactively:
+
+```bash
+openclaw configure --section web
+```
+
+### 3. Select Ateve (optional if no other search key is set)
+
+If you have multiple web search providers configured, set Ateve explicitly in your OpenClaw config:
+
+```json5
+{
+  tools: {
+    web: {
+      search: {
+        provider: "ateve",
+      },
+    },
+  },
+}
+```
+
+Verify the plugin is active:
+
+```bash
 openclaw plugins inspect ateve --runtime --json
 ```
 
-This package is not published to npm or ClawHub. Create a key at <https://ateve.ai/keys>, then either export
-`ATEVE_API_KEY` in the Gateway environment or set `plugins.entries.ateve.config.webSearch.apiKey`.
-Select it explicitly:
+## Tool Parameters
 
-```json5
-{ tools: { web: { search: { provider: "ateve" } } } }
-```
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `query` | `string` (required) | Search query string (up to 2,000 characters) |
+| `count` | `integer` | Number of results to return (`1`–`100`) |
+| `freshness` | `string` | Time filter: `"day"`, `"week"`, `"month"`, or `"year"` |
+| `include_domains` | `string[]` | Restrict results to specific hostnames (e.g. `["docs.openclaw.ai"]`) |
+| `exclude_domains` | `string[]` | Exclude results from specific hostnames |
 
-An API key alone does not opt you in. Set `tools.web.search.provider` to `ateve` to enable the tool.
+## Privacy & Security
 
-## Tool parameters
-
-`query`, `count` (1-100), `freshness` (`day|week|month|year`), `include_domains`, `exclude_domains`.
-
-## Disclosure
-
-Each search sends the query and your API key to `https://api.ateve.ai/v1/search` through OpenClaw's guarded web-search fetch.
-The User-Agent header (`ateve-openclaw/0.1.1`) identifies the integration and version. No separate telemetry requests, shell commands, background processes or file reads. Results are marked as untrusted external content.
+- Each search sends only the query, optional filters, and your `ATEVE_API_KEY` to `https://api.ateve.ai/v1/search` via OpenClaw's guarded web-search fetch.
+- Requests send `User-Agent: ateve-openclaw/0.1.1` for integration attribution. No user/device identifiers, telemetry calls, shell commands, or local file reads.
+- Returned titles and snippets are wrapped with OpenClaw's untrusted external content boundary.
 
 ## Development
+
+Requires Node 24.16+ (24.x) or Node 26.1+.
 
 ```bash
 npm install
 npm run typecheck && npm test && npm run build
 ```
 
-Tests mock `fetch`; no live API calls are made. The SDK subpaths used here ship without type declarations, so minimal
-ambient types live in `src/sdk-modules.d.ts`.
+To test a local tarball before publishing:
+
+```bash
+npm pack
+openclaw plugins install npm-pack:./zoe-ateve-openclaw-ateve-search-0.1.1.tgz --force --accept-capabilities
+```
 
 MIT licensed.

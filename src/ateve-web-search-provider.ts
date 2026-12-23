@@ -12,6 +12,7 @@ const loadRuntime = createLazyRuntimeModule(() => import("./ateve-web-search-run
 
 const AteveSearchSchema = {
   type: "object",
+  required: ["query"],
   properties: {
     query: { type: "string", description: "Search query string." },
     count: {
@@ -50,7 +51,8 @@ export function createAteveWebSearchProvider(): WebSearchProviderPlugin {
     placeholder: "Ateve API key",
     signupUrl: "https://ateve.ai/keys",
     docsUrl: "https://docs.ateve.ai/search/search-api-guide",
-    // Sort last and decline automatic selection even if a key is present.
+    // Sort after built-in providers so existing configurations stay untouched,
+    // while allowing automatic selection when ATEVE_API_KEY is the configured key.
     autoDetectOrder: 900,
     credentialPath: ATEVE_CREDENTIAL_PATH,
     ...createWebSearchProviderContractFields({
@@ -59,7 +61,7 @@ export function createAteveWebSearchProvider(): WebSearchProviderPlugin {
       configuredCredential: { pluginId: "ateve" },
       selectionPluginId: "ateve",
     }),
-    createTool: (ctx) => ctx.searchConfig?.provider !== "ateve" ? null : ({
+    createTool: (ctx) => ({
       description:
         "Search the web using Ateve. Returns ranked results with titles, source URLs and snippets. Supports time and domain filters.",
       parameters: AteveSearchSchema,
