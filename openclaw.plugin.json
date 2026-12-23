@@ -1,0 +1,33 @@
+{
+  "id": "ateve",
+  "name": "Ateve Search",
+  "description": "Ateve web search provider for web_search",
+  "categories": ["web"],
+  "homepage": "https://ateve.ai/",
+  "activation": { "onStartup": false },
+  "setup": {
+    "providers": [{ "id": "ateve", "envVars": ["ATEVE_API_KEY"] }]
+  },
+  "uiHints": {
+    "webSearch.apiKey": {
+      "label": "Ateve API Key",
+      "help": "Ateve Search API key (fallback: ATEVE_API_KEY env var). Create one at https://ateve.ai/keys.",
+      "sensitive": true
+    }
+  },
+  "contracts": { "webSearchProviders": ["ateve"] },
+  "configGroups": [
+    { "id": "web-search", "title": "Web search", "order": 10, "properties": ["webSearch"] }
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "webSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "apiKey": { "type": ["string", "object"] } }
+      }
+    }
+  }
+}
