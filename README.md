@@ -6,9 +6,12 @@ Maintained by the Ateve team. Ateve's free tier includes 1,000 Search API reques
 
 ## Install
 
+Use Node 24.16+ (24.x) or Node 26.1+. Review the local package and its web search capability before granting consent.
+
 ```bash
-npm install && npm run build && npm pack
-openclaw plugins install npm-pack:./zoe-ateve-openclaw-ateve-search-0.1.0.tgz
+npm ci && npm run build && npm pack
+openclaw plugins install npm-pack:./zoe-ateve-openclaw-ateve-search-0.1.1.tgz --force --accept-capabilities
+openclaw plugins inspect ateve --runtime --json
 ```
 
 This package is not published to npm or ClawHub. Create a key at <https://ateve.ai/keys>, then either export
@@ -19,7 +22,7 @@ Select it explicitly:
 { tools: { web: { search: { provider: "ateve" } } } }
 ```
 
-It is opt-in: it sorts after the bundled providers for auto-detection and does not change existing provider order or fallbacks.
+An API key alone does not opt you in. Set `tools.web.search.provider` to `ateve` to enable the tool.
 
 ## Tool parameters
 
@@ -28,7 +31,7 @@ It is opt-in: it sorts after the bundled providers for auto-detection and does n
 ## Disclosure
 
 Each search sends the query and your API key to `https://api.ateve.ai/v1/search` through OpenClaw's guarded web-search fetch.
-No telemetry, shell commands, background processes or file reads. Results are marked as untrusted external content.
+The User-Agent header (`ateve-openclaw/0.1.1`) identifies the integration and version. No separate telemetry requests, shell commands, background processes or file reads. Results are marked as untrusted external content.
 
 ## Development
 

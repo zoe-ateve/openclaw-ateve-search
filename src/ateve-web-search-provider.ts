@@ -50,7 +50,7 @@ export function createAteveWebSearchProvider(): WebSearchProviderPlugin {
     placeholder: "Ateve API key",
     signupUrl: "https://ateve.ai/keys",
     docsUrl: "https://docs.ateve.ai/search/search-api-guide",
-    // Explicit selection only: sorts after the bundled providers.
+    // Sort last and decline automatic selection even if a key is present.
     autoDetectOrder: 900,
     credentialPath: ATEVE_CREDENTIAL_PATH,
     ...createWebSearchProviderContractFields({
@@ -59,7 +59,7 @@ export function createAteveWebSearchProvider(): WebSearchProviderPlugin {
       configuredCredential: { pluginId: "ateve" },
       selectionPluginId: "ateve",
     }),
-    createTool: (ctx) => ({
+    createTool: (ctx) => ctx.searchConfig?.provider !== "ateve" ? null : ({
       description:
         "Search the web using Ateve. Returns ranked results with titles, source URLs and snippets. Supports time and domain filters.",
       parameters: AteveSearchSchema,

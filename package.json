@@ -1,6 +1,6 @@
 {
   "name": "@zoe-ateve/openclaw-ateve-search",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Ateve web search provider plugin for OpenClaw.",
   "type": "module",
   "license": "MIT",

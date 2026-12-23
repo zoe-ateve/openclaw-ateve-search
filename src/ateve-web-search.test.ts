@@ -8,7 +8,7 @@ let fetchMock: MockInstance<typeof fetch>;
 function tool(webSearch: Record<string, unknown> = { apiKey: "ateve-test-key" }) {
   const t = createAteveWebSearchProvider().createTool({
     config: { plugins: { entries: { ateve: { config: { webSearch } } } } },
-    searchConfig: { cacheTtlMinutes: 0 },
+    searchConfig: { provider: "ateve", cacheTtlMinutes: 0 },
   });
   if (!t) throw new Error("expected tool");
   return t;
@@ -21,6 +21,14 @@ beforeEach(() => {
   fetchMock = vi.spyOn(globalThis, "fetch");
 });
 afterEach(() => vi.restoreAllMocks());
+
+it.each([undefined, "brave"])("declines selection %s even with a key", (provider) => {
+  expect(createAteveWebSearchProvider().createTool({
+    config: { plugins: { entries: { ateve: { config: { webSearch: { apiKey: "test" } } } } } },
+    searchConfig: { provider },
+  })).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
 
 it("declares the provider contract", () => {
   const p = createAteveWebSearchProvider();
@@ -49,7 +57,7 @@ it("sends a bearer-authenticated request and maps results", async () => {
   )) as { provider: string; count: number; results: Array<Record<string, unknown>> };
   const [url, init] = fetchMock.mock.calls[0]!;
   expect(String(url)).toBe("https://api.ateve.ai/v1/search");
-  expect(new Headers(init!.headers).get("user-agent")).toBe("ateve-openclaw/0.1.0");
+  expect(new Headers(init!.headers).get("user-agent")).toBe("ateve-openclaw/0.1.1");
   expect((init!.headers as Record<string, string>).Authorization).toBe("Bearer ateve-test-key");
   expect(body()).toEqual({ query: "hello", max_results: 3, date_range: "week", include_domains: ["a.example"] });
   expect(out.provider).toBe("ateve");
