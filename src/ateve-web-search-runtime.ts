@@ -23,9 +23,11 @@ import { asOptionalRecord } from "openclaw/plugin-sdk/string-coerce-runtime";
 import { ATEVE_CREDENTIAL_PATH, ATEVE_FRESHNESS_VALUES, ATEVE_MAX_SEARCH_COUNT } from "./ateve-web-search-provider.js";
 
 export const ATEVE_SEARCH_ENDPOINT = "https://api.ateve.ai/v1/search";
+export const ATEVE_MCP_ENDPOINT = "https://mcp.ateve.ai/mcp?client=openclaw";
+const USER_AGENT = "ateve-openclaw/0.2.0";
 const ATEVE_MAX_QUERY_LENGTH = 2000;
 const ATEVE_MAX_DOMAINS = 300;
-const DOCS = "https://docs.ateve.ai/search/search-api-guide";
+const DOCS = "https://docs.ateve.ai/get-started/mcp";
 const JSON_MAX_BYTES = 16 * 1024 * 1024;
 
 type Ctx = { config?: Record<string, unknown>; searchConfig?: SearchConfigRecord };
@@ -54,13 +56,7 @@ export async function executeAteveWebSearchProviderTool(
   ) as SearchConfigRecord | undefined;
   const ateveConfig = asOptionalRecord(searchConfig?.ateve);
   const apiKey = readWebSearchApiKey(ateveConfig?.apiKey, ATEVE_CREDENTIAL_PATH, ["ATEVE_API_KEY"]);
-  if (!apiKey) {
-    return {
-      error: "missing_ateve_api_key",
-      message: `web_search (ateve) needs an Ateve API key. Set ATEVE_API_KEY in the Gateway environment, or configure ${ATEVE_CREDENTIAL_PATH}.`,
-      docs: DOCS,
-    };
-  }
+  const keyless = !apiKey;
 
   const rawQuery = readStringParam(args, "query", { required: true });
   const query = rawQuery.trim().slice(0, ATEVE_MAX_QUERY_LENGTH);
@@ -94,27 +90,42 @@ export async function executeAteveWebSearchProviderTool(
   if (Array.isArray(include) && include.length) body.include_domains = include;
   if (Array.isArray(exclude) && exclude.length) body.exclude_domains = exclude;
 
-  const cacheKey = buildSearchCacheKey(["ateve", apiKey.length, query, resolvedCount, freshness, JSON.stringify(include), JSON.stringify(exclude)]);
+  const cacheKey = buildSearchCacheKey(["ateve", keyless ? "keyless" : apiKey.length, query, resolvedCount, freshness, JSON.stringify(include), JSON.stringify(exclude)]);
   // The API key is deliberately not part of the readable cache key; hash it in.
-  const scopedKey = buildSearchCacheKey([cacheKey, await hashKey(apiKey)]);
+  const scopedKey = buildSearchCacheKey([cacheKey, apiKey ? await hashKey(apiKey) : "anonymous"]);
   const cacheTtlMs = resolveSearchCacheTtlMs(searchConfig);
   const cached = readCachedSearchPayload(scopedKey, cacheTtlMs);
   if (cached) return cached;
 
   const start = Date.now();
-  const headers = {
-    Accept: "application/json",
-    "Content-Type": "application/json",
-    "User-Agent": "ateve-openclaw/0.1.3",
-    Authorization: `Bearer ${apiKey}`,
-  };
+  const url = keyless ? ATEVE_MCP_ENDPOINT : ATEVE_SEARCH_ENDPOINT;
+  const headers: Record<string, string> = keyless
+    ? {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+      }
+    : {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+        Authorization: `Bearer ${apiKey}`,
+      };
+  const requestBody = keyless
+    ? {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "ateve_web_search", arguments: body },
+      }
+    : body;
   let safeError: Error | undefined;
   const results = await withTrustedWebSearchEndpoint(
     {
-      url: ATEVE_SEARCH_ENDPOINT,
+      url,
       timeoutSeconds: resolveSearchTimeoutSeconds(searchConfig),
       signal,
-      init: { method: "POST", headers, body: JSON.stringify(body) },
+      init: { method: "POST", headers, body: JSON.stringify(requestBody) },
     },
     async (res: Response) => {
       if (!res.ok) {
@@ -130,6 +141,14 @@ export async function executeAteveWebSearchProviderTool(
       } catch {
         safeError = new Error("Ateve API returned malformed JSON");
         throw safeError;
+      }
+      if (keyless) {
+        const parsed = parseMcpSearchPayload(payload);
+        if ("error" in parsed) {
+          safeError = new Error(parsed.error);
+          throw safeError;
+        }
+        return mapResults({ results: parsed.results }, resolvedCount);
       }
       if (!isSearchResponse(payload)) {
         safeError = new Error("Invalid Ateve search response");
@@ -159,6 +178,58 @@ export async function executeAteveWebSearchProviderTool(
 function isSearchResponse(value: unknown): value is { results: unknown[] } {
   const obj = asOptionalRecord(value);
   return Array.isArray(obj?.results) && !obj?.error;
+}
+
+export function parseMcpSearchPayload(
+  payload: unknown,
+): { results: Array<Record<string, unknown>> } | { error: string } {
+  const root = asOptionalRecord(payload);
+  if (!root || root.error) return { error: "Invalid Ateve MCP response" };
+  const result = asOptionalRecord(root.result);
+  if (!result || !Array.isArray(result.content)) {
+    return { error: "Invalid Ateve MCP response" };
+  }
+  const firstText = result.content.find(
+    (c): c is { type: string; text: string } =>
+      Boolean(c && typeof c === "object" && (c as Record<string, unknown>).type === "text" && typeof (c as Record<string, unknown>).text === "string"),
+  )?.text ?? "";
+  if (result.isError) {
+    return { error: firstText.trim() || "Ateve keyless search failed" };
+  }
+  const trimmed = firstText.trim();
+  if (!trimmed || trimmed.startsWith("No search results found")) {
+    return { results: [] };
+  }
+  const results: Array<Record<string, unknown>> = [];
+  for (const block of trimmed.split(/\n\n---\n\n/)) {
+    const item: Record<string, unknown> = {};
+    const snippetLines: string[] = [];
+    let inSnippet = false;
+    for (const line of block.split("\n")) {
+      if (line.startsWith("Title: ")) {
+        inSnippet = false;
+        item.title = line.slice(7).trim();
+      } else if (line.startsWith("URL: ")) {
+        inSnippet = false;
+        item.url = line.slice(5).trim();
+      } else if (line.startsWith("Published: ")) {
+        inSnippet = false;
+        item.published_at = line.slice(11).trim();
+      } else if (line.startsWith("Author: ")) {
+        inSnippet = false;
+      } else if (line.startsWith("Snippet: ")) {
+        inSnippet = true;
+        snippetLines.push(line.slice(9));
+      } else if (line.startsWith("Highlights:")) {
+        inSnippet = false;
+      } else if (inSnippet) {
+        snippetLines.push(line);
+      }
+    }
+    if (snippetLines.length) item.snippet = snippetLines.join("\n").trim();
+    if (typeof item.url === "string") results.push(item);
+  }
+  return { results };
 }
 
 export function mapResults(payload: unknown, limit: number, key?: string): Array<Record<string, unknown>> {

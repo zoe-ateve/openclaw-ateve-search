@@ -47,10 +47,55 @@ it("declares the provider contract", () => {
   expect(p.credentialPath).toBe("plugins.entries.ateve.config.webSearch.apiKey");
 });
 
-it("returns a setup error without sending a request when no key is set", async () => {
-  const result = (await tool({}).execute({ query: "x" })) as Record<string, unknown>;
-  expect(result.error).toBe("missing_ateve_api_key");
-  expect(fetchMock).not.toHaveBeenCalled();
+it("uses keyless hosted MCP when no API key is configured", async () => {
+  fetchMock.mockImplementation(async () =>
+    Response.json({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        content: [
+          {
+            type: "text",
+            text: "Title: Keyless A\nURL: https://a.example/\nPublished: 2026-12-24\nSnippet: sa\n\n---\n\nTitle: Bad\nURL: file:///etc/passwd\nSnippet: skip",
+          },
+        ],
+      },
+    }),
+  );
+  const out = (await tool({}).execute({ query: "hello", count: 2 })) as {
+    provider: string;
+    count: number;
+    results: Array<Record<string, unknown>>;
+  };
+  const [url, init] = fetchMock.mock.calls[0]!;
+  expect(String(url)).toBe("https://mcp.ateve.ai/mcp?client=openclaw");
+  const headers = new Headers(init!.headers);
+  expect(headers.get("authorization")).toBeNull();
+  expect(headers.get("user-agent")).toBe("ateve-openclaw/0.2.0");
+  expect(body()).toEqual({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "ateve_web_search", arguments: { query: "hello", max_results: 2 } },
+  });
+  expect(out.provider).toBe("ateve");
+  expect(out.count).toBe(1);
+  expect(out.results[0]!.url).toBe("https://a.example/");
+  expect(String(out.results[0]!.description)).toContain("sa");
+});
+
+it("surfaces keyless MCP rate-limit error messages", async () => {
+  fetchMock.mockImplementation(async () =>
+    Response.json({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        isError: true,
+        content: [{ type: "text", text: "Daily anonymous limit reached." }],
+      },
+    }),
+  );
+  await expect(tool({}).execute({ query: "x" })).rejects.toThrow("Daily anonymous limit reached.");
 });
 
 it("sends a bearer-authenticated request and maps results", async () => {
@@ -67,7 +112,7 @@ it("sends a bearer-authenticated request and maps results", async () => {
   )) as { provider: string; count: number; results: Array<Record<string, unknown>> };
   const [url, init] = fetchMock.mock.calls[0]!;
   expect(String(url)).toBe("https://api.ateve.ai/v1/search");
-  expect(new Headers(init!.headers).get("user-agent")).toBe("ateve-openclaw/0.1.3");
+  expect(new Headers(init!.headers).get("user-agent")).toBe("ateve-openclaw/0.2.0");
   expect((init!.headers as Record<string, string>).Authorization).toBe("Bearer ateve-test-key");
   expect(body()).toEqual({ query: "hello", max_results: 3, date_range: "week", include_domains: ["a.example"] });
   expect(out.provider).toBe("ateve");
