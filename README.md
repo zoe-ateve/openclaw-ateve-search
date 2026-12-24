@@ -13,7 +13,7 @@
 
 **[1,000 free Search API requests per day](https://ateve.ai/pricing)** · [Get your API key](https://ateve.ai/keys)
 
-## Install from ClawHub on OpenClaw 2026.12.18 or later
+## Install from ClawHub
 
 Save the key as `ATEVE_API_KEY` in your OpenClaw Gateway environment. Keep it out of chat and shell history.
 

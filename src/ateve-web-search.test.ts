@@ -67,7 +67,7 @@ it("sends a bearer-authenticated request and maps results", async () => {
   )) as { provider: string; count: number; results: Array<Record<string, unknown>> };
   const [url, init] = fetchMock.mock.calls[0]!;
   expect(String(url)).toBe("https://api.ateve.ai/v1/search");
-  expect(new Headers(init!.headers).get("user-agent")).toBe("ateve-openclaw/0.1.2");
+  expect(new Headers(init!.headers).get("user-agent")).toBe("ateve-openclaw/0.1.3");
   expect((init!.headers as Record<string, string>).Authorization).toBe("Bearer ateve-test-key");
   expect(body()).toEqual({ query: "hello", max_results: 3, date_range: "week", include_domains: ["a.example"] });
   expect(out.provider).toBe("ateve");
